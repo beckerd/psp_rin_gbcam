@@ -19,7 +19,7 @@
 
 // On-screen trace of camera bring-up: real firmware crashes where the
 // emulator (PPSSPP) fakes success, so show each step + result code.
-#define CAMTRACE 1
+#define CAMTRACE 0
 #if CAMTRACE
 static void camtrace(const char *step,int code)
 {
