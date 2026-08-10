@@ -1,5 +1,11 @@
 # RIN GB Camera — Game Boy Camera on the PSP, with the Go!Cam as its eye
 
+  <img width="324" alt="Screenshot 2026-08-10 at 6 51 30 PM" 
+  src="https://github.com/user-attachments/assets/75cbd26a-00e9-4a22-99cb-7a83d15fb23a" />
+  <img width="408" alt="Screenshot 2026-08-10 at 6 51 48 PM" 
+  src="https://github.com/user-attachments/assets/812befc6-aef9-4b60-ae1c-3c93f7a71c4b" />
+  
+
 A fork of [RIN 1.32 RM](https://github.com/mbarczak/psp_rin) (the rewind mod
 of RIN, the Game Boy / Game Boy Color emulator for PSP) that adds **working
 Game Boy Camera support**: the Go!Cam (Chotto Shot) USB camera feeds live
