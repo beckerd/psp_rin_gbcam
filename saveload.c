@@ -153,9 +153,28 @@ int load_sram(byte *buf, int bufsize)
 	if(!fd)
 		return 0;
 	
+	// A crash or interrupted suspend can leave a truncated/empty save.
+	// The bundled zlib misbehaves on those, and the code below used to
+	// trust gzread blindly: ramsize=-1 made "ramsize & 4" true (reading
+	// at buf-5) and then crc32 ran with length -1 = ~4GB. Treat anything
+	// not clearly valid as "no save" - the game will start fresh.
+	{
+		SceIoStat st;
+		char rawpath[MAX_PATH];
+		strcpy(rawpath, SavePath);
+		if (sceIoGetstat(rawpath, &st) < 0 || st.st_size <= 0){
+			gzclose(fd);
+			return 0;
+		}
+	}
+
 	int ramsize = gzread(fd, buf, bufsize);
 	gzclose(fd);
-	if(ramsize & 4)
+	if(ramsize <= 0){
+		memset(buf, 0, bufsize);
+		return 0;
+	}
+	if(ramsize > 4 && (ramsize & 4))
 		renderer_set_timer_state(*(int*)(buf+ramsize-4));
 
 	sram_crc = crc32(sram_crc, buf, ramsize);
