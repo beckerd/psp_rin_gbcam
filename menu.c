@@ -1369,7 +1369,7 @@ void rin_menu(void)
 
 					if (rom_get_info()->cart_type==0xFC){
 						if (pspcam_init()<0)
-							renderer_set_msg("Go!Cam not found - test pattern");
+							renderer_set_msg("Camera init failed - test pattern");
 					}
 					else
 						pspcam_term(); // stop streaming for non-camera games

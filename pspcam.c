@@ -69,7 +69,8 @@ static volatile int cam_front=0;    // last completed buffer
 static volatile int cam_got_frame=0;
 static volatile int cam_running=0;
 
-static int cam_started=0;           // usb video started
+static int cam_started=0;           // camera machinery running
+static int cam_live=0;              // frames currently arriving
 static volatile int cam_needs_reinit=0; // set on resume from suspend
 static SceUID cam_thid=-1;
 static unsigned int cam_testpat=0;  // test pattern phase
@@ -132,8 +133,9 @@ static int pspcam_setup(void)
 	return -1;
 }
 
-// Bring the camera back after a suspend/resume cycle (USB loses all
-// state). Runs on the capture thread.
+// Full camera bring-up: activate, wait for the device, set up video,
+// start streaming. Used for the first attach, after suspend/resume,
+// and after a disconnect. Runs on the capture thread.
 static int pspcam_reactivate(void)
 {
 	int i;
@@ -154,15 +156,8 @@ static int pspcam_reactivate(void)
 	if (!(sceUsbGetState()&PSP_USB_CONNECTION_ESTABLISHED))
 		return -1;
 	cam_settle();
-	if (cam_use_ex){
-		if (sceUsbCamSetupVideoEx(&cam_params_ex,cam_workarea,sizeof(cam_workarea))<0)
-			return -1;
-	}
-	else{
-		if (sceUsbCamSetupVideo(&cam_params,cam_workarea,sizeof(cam_workarea))<0)
-			return -1;
-	}
-	cam_settle();
+	if (pspcam_setup()<0)
+		return -1;
 	if (sceUsbCamStartVideo()<0)
 		return -1;
 	return 0;
@@ -177,10 +172,17 @@ static int pspcam_thread(SceSize args, void *argp)
 		if (cam_needs_reinit){
 			cam_needs_reinit=0;
 			if (pspcam_reactivate()<0){
-				// camera gone (unplugged during sleep?) - show the
-				// test pattern and retry every few seconds
+				// no camera right now (not attached yet, unplugged, or
+				// lost across suspend): test pattern + a prompt, then
+				// keep retrying - plugging the camera in at any moment
+				// brings the viewfinder live within a few seconds
 				cam_got_frame=0;
-				sceKernelDelayThread(3*1000*1000);
+				cam_live=0;
+				// re-issued every retry so the prompt stays on screen
+				// until a camera is actually connected
+				renderer_set_msg("Connect Go!Cam for live video");
+				for (i=0;i<30 && cam_running;i++)
+					sceKernelDelayThread(100*1000);
 				if (cam_running)
 					cam_needs_reinit=1;
 				continue;
@@ -251,18 +253,14 @@ static int pspcam_thread(SceSize args, void *argp)
 			// image back (this is what sceUsbCamGetLensDirection is for).
 			dst=cam_gray[cam_front^1];
 #if CAMTRACE==0
-			{
-				// one-shot: report the true frame size via the message
-				// overlay (diagnosis without the full trace build)
-				static int dims_shown=0;
-				if (!dims_shown){
-					char m[48];
-					dims_shown=1;
-					sprintf(m,"GBCam %dx%d",fw,fh);
-					renderer_set_msg(m);
-				}
+			if (!cam_live){
+				// announce every (re)connection with the frame size
+				char m[48];
+				sprintf(m,"GBCam live %dx%d",fw,fh);
+				renderer_set_msg(m);
 			}
 #endif
+			cam_live=1;
 			{
 				// JPEG frames are padded to 16-pixel MCU blocks: the
 				// requested 160x120 arrives as 160x128 with 8 rows of
@@ -304,8 +302,6 @@ static int pspcam_thread(SceSize args, void *argp)
 
 int pspcam_init(void)
 {
-	int i;
-
 	if (cam_started)
 		return 0;
 
@@ -343,26 +339,6 @@ int pspcam_init(void)
 	r=sceUsbStart(PSP_USBCAMMIC_DRIVERNAME,0,0);
 	camtrace("usbstart cammic",r);
 	cam_settle();
-	r=sceUsbActivate(PSP_USBCAM_PID);
-	camtrace("usbactivate",r);
-	cam_settle();
-	if (r<0)
-		return -2;
-
-	// wait up to ~3s for the camera to be attached
-	for (i=0;i<60;i++){
-		if (sceUsbGetState()&PSP_USB_CONNECTION_ESTABLISHED)
-			break;
-		sceKernelDelayThread(50*1000);
-	}
-	r=sceUsbGetState();
-	camtrace("usbstate",r);
-	cam_settle();
-	if (!(r&PSP_USB_CONNECTION_ESTABLISHED)){
-		sceUsbDeactivate(PSP_USBCAM_PID);
-		return -3;
-	}
-
 	r=sceJpegInitMJpeg();
 	camtrace("jpeg init",r);
 	cam_settle();
@@ -374,15 +350,11 @@ int pspcam_init(void)
 	if (r<0)
 		return -4;
 
-	if (pspcam_setup()<0)
-		return -5;
-	r=sceUsbCamStartVideo();
-	camtrace("cam start",r);
-	cam_settle();
-	if (r<0)
-		return -6;
-
-	cam_needs_reinit=0;
+	// The capture thread owns attaching to the camera (activate, wait,
+	// setup, start) - so the ROM loads fine with no camera plugged in,
+	// and one plugged in later goes live automatically.
+	cam_live=0;
+	cam_needs_reinit=1;
 	cam_running=1;
 	cam_thid=sceKernelCreateThread("gbcam_thread",pspcam_thread,0x30,0x8000,0,0);
 	if (cam_thid<0){
