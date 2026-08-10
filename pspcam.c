@@ -245,19 +245,33 @@ static int pspcam_thread(SceSize args, void *argp)
 				continue;
 
 			// Y plane (whatever size arrived) -> 128x120: crop the widest
-			// centered region with the sensor's aspect, nearest sample
+			// centered region with the sensor's aspect, nearest sample.
+			// The Go!Cam lens swivels: when it faces away from the user
+			// the sensor is physically rotated 180 degrees, so rotate the
+			// image back (this is what sceUsbCamGetLensDirection is for).
 			dst=cam_gray[cam_front^1];
 			{
 				int crop_w=(fh*CAM_OUT_W)/CAM_OUT_H;
-				int x0;
+				int x0,flip;
 				if (crop_w>fw)
 					crop_w=fw;
 				x0=(fw-crop_w)/2;
+				// direction is nonzero with the lens facing the user
+				// (selfie), zero when swiveled away - flip when away
+				flip=(sceUsbCamGetLensDirection()==0);
 				i=0;
 				for (y=0;y<CAM_OUT_H;y++){
-					const u8 *src=&cam_ycbcr[(y*fh/CAM_OUT_H)*fw];
-					for (x=0;x<CAM_OUT_W;x++)
-						dst[i++]=src[x0+(x*crop_w)/CAM_OUT_W];
+					int sy=(y*fh)/CAM_OUT_H;
+					const u8 *src;
+					if (flip)
+						sy=fh-1-sy;
+					src=&cam_ycbcr[sy*fw];
+					for (x=0;x<CAM_OUT_W;x++){
+						int sx=x0+(x*crop_w)/CAM_OUT_W;
+						if (flip)
+							sx=fw-1-sx;
+						dst[i++]=src[sx];
+					}
 				}
 			}
 		}
