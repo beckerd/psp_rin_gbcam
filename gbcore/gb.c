@@ -21,6 +21,7 @@
 // GB その他エミュレーション部/外部とのインターフェース
 
 #include "gb.h"
+#include "camera.h"
 #include "../menu.h"
 #include "../rewind.h"
 
@@ -483,6 +484,9 @@ void gb_refresh_pal()
 void gb_run()
 {
 	if (rom_get_loaded()){
+		if (rom_get_info()->cart_type==0xFC)
+			gbcam_tick(456); // one scanline worth of clocks
+
 		if (g_regs.LCDC&0x80){ // LCDC 起動時
 			g_regs.LY=(g_regs.LY+1)%154;
 

@@ -1,4 +1,5 @@
 #include "main.h"
+#include "pspcam.h"
 #include "image.h"
 #include "colbl.c"
 #include "tools.h"
@@ -1365,6 +1366,9 @@ void rin_menu(void)
 						strcpy(filer_msg,"ROM Load Failed");
 						continue;
 					}
+
+					if (rom_get_info()->cart_type==0xFC && pspcam_init()<0)
+						renderer_set_msg("Go!Cam not found - test pattern");
 
 					showMsgAboutLoadedRom();
 

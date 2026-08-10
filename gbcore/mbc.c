@@ -21,6 +21,7 @@
 // MBC エミュレーション部 (MBC1/2/3/5/7,HuC-1,MMM01,Rumble,RTC,Motion-Sensor,etc...)
 
 #include "gb.h"
+#include "camera.h"
 
 byte *rom_page;
 byte *sram_page;
@@ -86,6 +87,8 @@ void mbc_reset(void)
 
 	huc1_16_8=true;
 	huc1_dat=0;
+
+	gbcam_reset();
 
 	if (!rom_get_loaded())
 		return;
@@ -192,6 +195,9 @@ void mbc_set_write()
 	case 0x100:
 		mbc_write = mbc_mmm01_write;
 		break;
+	case 0xFC:
+		mbc_write = mbc_camera_write;
+		break;
 	default:
 		mbc_write = mbc_nop;
 	}
@@ -200,6 +206,8 @@ void mbc_set_write()
 byte mbc_ext_read(word adr)
 {
 	switch(rom_get_info()->cart_type){
+	case 0xFC: // Pocket Camera : sensor/controller registers
+		return gbcam_reg_read(adr);
 	case 1:
 	case 2:
 	case 3:
@@ -274,6 +282,9 @@ void mbc_ext_write(word adr,byte dat)
 	int i;
 
 	switch(rom_get_info()->cart_type){
+	case 0xFC: // Pocket Camera : sensor/controller registers
+		gbcam_reg_write(adr,dat);
+		break;
 	case 1:
 	case 2:
 	case 3:
@@ -795,6 +806,29 @@ void mbc_huc3_write(word adr,byte dat)
 			mbc3_latch=1;
 		}
 */
+		break;
+	}
+}
+
+// Pocket Camera (GB Camera) : MBC3-like banking. Bit 4 of the RAM bank
+// number maps the sensor registers into A000-BFFF instead of SRAM.
+void mbc_camera_write(word adr,byte dat)
+{
+	switch(adr>>13){
+	case 0: // RAM enable
+		break;
+	case 1: // ROM bank
+		rom_page=get_rom()+0x4000*((dat==0?1:dat)&0x3F&(rom_size_tbl[rom_get_info()->rom_size]-1))-0x4000;
+		break;
+	case 2: // RAM bank / register mode
+		if (dat&0x10)
+			ext_is_ram=false; // camera registers
+		else{
+			ext_is_ram=true;
+			sram_page=get_sram()+0x2000*(dat&0x0F&(ram_size_tbl[rom_get_info()->ram_size]-1));
+		}
+		break;
+	case 3:
 		break;
 	}
 }

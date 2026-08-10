@@ -1,4 +1,5 @@
 #include "main.h"
+#include "pspcam.h"
 #include "rewind.h" //davex
 //https://ameblo.jp/pspdevblog/theme8-10001513763.html
 
@@ -89,6 +90,7 @@ int power_callback(int unknown, int pwrflags)
 		}
 	}
 	if(pwrflags & PSP_POWER_CB_RESUME_COMPLETE){
+		pspcam_on_resume(); // Go!Cam loses USB state across suspend
 		bSleep=0;
 	}
 
@@ -412,6 +414,9 @@ int main(int argc, char *argv[])
 			strcpy(filer_msg,"ROM Load Failed");
 			continue;
 		}
+
+		if (rom_get_info()->cart_type==0xFC && pspcam_init()<0)
+			renderer_set_msg("Go!Cam not found - test pattern");
 
 		showMsgAboutLoadedRom();
 

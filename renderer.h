@@ -42,6 +42,7 @@ void renderer_refresh();
 void render_screen(void *buf);
 byte renderer_get_time(int type);
 word renderer_get_sensor(bool x_y);
+void renderer_camera_get_frame(unsigned char *dst);
 void renderer_set_time(int type,byte dat);
 void renderer_set_bibrate(bool bibrate);
 int renderer_get_timer_state();

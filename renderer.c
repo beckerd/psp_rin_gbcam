@@ -1,4 +1,5 @@
 #include "main.h"
+#include "pspcam.h"
 #include <time.h>
 
 int pad_state;
@@ -445,6 +446,12 @@ void renderer_set_bibrate(bool bibrate)
 word renderer_get_sensor(bool x_y)
 {
 	return (x_y?(now_sensor_x&0x0fff):(now_sensor_y&0x0fff));
+}
+
+// GB Camera : fill a 128x120 8bit grayscale buffer from the Go!Cam
+void renderer_camera_get_frame(unsigned char *dst)
+{
+	pspcam_get_frame(dst);
 }
 
 int renderer_get_timer_state()

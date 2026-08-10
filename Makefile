@@ -5,8 +5,8 @@ MODE=REL
 
 TARGET = rin_rm
 OBJS = gbcore/cpu.o gbcore/gb.o gbcore/lcd.o gbcore/sgb.o \
-	gbcore/rom.o gbcore/mbc.o gbcore/apu.o gbcore/cheat.o \
-	main.o pg.o renderer.o rewind.o menu.o filer.o sound.o saveload.o image.o gz.o menu_rewind.o menu_credits.o tools.o
+	gbcore/rom.o gbcore/mbc.o gbcore/apu.o gbcore/cheat.o gbcore/camera.o \
+	main.o pg.o renderer.o rewind.o menu.o filer.o sound.o saveload.o image.o gz.o menu_rewind.o menu_credits.o tools.o pspcam.o camstubs.o
 
 INCDIR		=
 
@@ -26,7 +26,11 @@ ASFLAGS	= $(CFLAGS)
 
 LIBDIR	=
 LDFLAGS	= 
-LIBS = lib/unziplib.a lib/libpng.a -lz -lc -lm -lpspuser -lpsppower -lpspaudio -lpsprtc
+# sceUsb / sceJpeg imports come from camstubs.S (weak variants), NOT
+# -lpspusb / -lpspjpeg: the SDK's sceJpeg stub lacks the weak flag and
+# real firmware then refuses to load the module (library not resident
+# until sceUtilityLoadAvModule runs).
+LIBS = lib/unziplib.a lib/libpng.a -lz -lc -lm -lpspuser -lpsppower -lpspaudio -lpsprtc -lpspusbcam
 
 BUILD_PRX = 1
 PSP_FW_VERSION = 660
