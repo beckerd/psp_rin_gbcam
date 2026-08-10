@@ -21,6 +21,8 @@ IMPORT_FUNC	"sceJpeg",0x7D2F3D7F,sceJpegFinishMJpeg
 IMPORT_FUNC	"sceJpeg",0x9D47469C,sceJpegCreateMJpeg
 IMPORT_FUNC	"sceJpeg",0x48B602B7,sceJpegDeleteMJpeg
 IMPORT_FUNC	"sceJpeg",0x04B93CEF,sceJpegDecodeMJpeg
+IMPORT_FUNC	"sceJpeg",0x8F2BB012,sceJpegGetOutputInfo
+IMPORT_FUNC	"sceJpeg",0x91EED83C,sceJpegDecodeMJpegYCbCr
 
 IMPORT_START	"sceUsb",0x40090000
 IMPORT_FUNC	"sceUsb",0xAE5DE6AF,sceUsbStart

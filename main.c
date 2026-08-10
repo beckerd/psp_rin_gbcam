@@ -416,7 +416,7 @@ int main(int argc, char *argv[])
 		}
 
 		if (rom_get_info()->cart_type==0xFC && pspcam_init()<0)
-			renderer_set_msg("Go!Cam not found - test pattern");
+			renderer_set_msg("Camera init failed - test pattern");
 
 		showMsgAboutLoadedRom();
 

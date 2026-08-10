@@ -18,22 +18,17 @@ dither matrices) → 2bpp tiles in cart SRAM → the camera ROM, none the wiser.
 Everything else is unchanged full RIN — all mappers, saves, cheats, rewind.
 Non-camera ROMs behave exactly as before.
 
-## Testing status — Go!Cam owners wanted
+## Testing status
 
-What is verified so far:
+**Verified live on real hardware** (v1.1): a Go!Cam (silver 1.3MP,
+PSP-300 type) on a PSP-1000 running 6.60 ARK-4 — live viewfinder, photo
+capture, album, persistent saves. Also verified in PPSSPP, which routes the
+host computer's webcam through the same camera driver.
 
-- The Game Boy Camera ROM boots and runs **on real hardware** (PSP-1000,
-  6.60 ARK-4) against the built-in test pattern — capture, dithering, album
-  and saves all work.
-- The full live-video path is verified **in PPSSPP**, which routes the host
-  computer's webcam through the same camera driver — real video in the
-  viewfinder, end to end.
-
-What is NOT yet verified: **an actual Go!Cam on a real PSP.** The USB
-capture path is written and careful (see Hardware notes) but nobody has run
-it against the real accessory yet. If you own a Go!Cam / Chotto Shot, you
-are the tester this project is looking for — please open an issue with your
-results either way (model, firmware, and what the screen showed).
+Reports from other PSP models, firmwares and camera revisions are very
+welcome — please open an issue either way (model, firmware, what the screen
+showed). If the camera misbehaves on your setup, build with `CAMTRACE 1`
+(see Troubleshooting) and include the trace codes.
 
 ## Requirements
 
@@ -82,6 +77,11 @@ Makefile, `make release`, test on real hardware, commit the new release
 folder, tag, and attach the generated zip to the GitHub Release.
 
 ## Troubleshooting
+
+When the camera goes live, a `GBCam WxH` toast shows the decoded frame size
+once — include it in any report about image problems (the expected value
+with a Go!Cam is `160x128`: 160x120 content plus 8 rows of JPEG block
+padding, which RIN excludes).
 
 Two on-screen diagnostic tracers are built in (both off by default):
 

@@ -53,6 +53,7 @@ char* get_rewind_progress_bar(){
 }
 
 static void set_number_of_rewind_states(int *number_of_states);
+static unsigned checkAvailableMemoryBiggestSingleChunk(void);
 
 extern void rin_bootstage(int n, const char *info); // boot tracer (main.c)
 
@@ -65,6 +66,20 @@ void allocate_rewind_states(void){
 		rwnd_state_size = gb_save_state(NULL);  //declared in "gbcore/gb.h"
 		rin_bootstage(21,"state size ok");
 		set_number_of_rewind_states(&num_rwnd_states);
+		// The budget above is based on a probe taken at boot; by now the
+		// heap layout has changed (module size, loaded files, churn).
+		// Re-probe and clamp so a real reserve is left over AFTER the
+		// rewind buffer is allocated - running the heap dry here starves
+		// everything that allocates later (zlib for saves, newlib printf
+		// internals, menus) with crashes dependent on heap geometry.
+		{
+			unsigned avail = checkAvailableMemoryBiggestSingleChunk();
+			unsigned reserve = 2u*SAFE_MEMORY_MARGIN;
+			unsigned cost = rwnd_state_size + sizeof(struct rewind_state) + 32;
+			int cap = (avail>reserve) ? (int)((avail-reserve)/cost) : 0;
+			if (num_rwnd_states > cap)
+				num_rwnd_states = cap;
+		}
 		sprintf(dbg,"n=%d sz=%d",num_rwnd_states,rwnd_state_size);
 		rin_bootstage(22,dbg);
 		//reserves first state
@@ -110,8 +125,10 @@ void allocate_rewind_states(void){
 		}
 	}
 
-	print_rewind_debug_info(setting,"allocate_rewind_states");
-	rin_bootstage(25,"rewind dbg print ok");
+	// print_rewind_debug_info removed here: it prints to nowhere on
+	// hardware and newlib's %f allocates internally - a landmine right
+	// after the heap was filled with rewind states
+	rin_bootstage(25,"alloc_rewind done");
 }
 
 static void set_number_of_rewind_states(int *number_of_states) {

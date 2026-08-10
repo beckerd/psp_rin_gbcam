@@ -24,11 +24,17 @@
 static void camtrace(const char *step,int code)
 {
 	char buf[96];
-	sprintf(buf,"GBCAM %s = %08X",step,code);
+	int y;
+	sprintf(buf,"%08X",code);
 	pgFillvram(0);
-	mh_print(30,30,buf,0xFFFF);
+	// label + code on separate lines down the LEFT MARGIN: the centered
+	// game window covers mid-screen when the capture thread traces
+	for (y=6;y<250;y+=40){
+		mh_print(2,y,step,0xFFFF);
+		mh_print(2,y+12,buf,0xFFFF);
+	}
 	pgScreenFlipV();
-	pgWaitVn(45); // ~0.75s
+	pgWaitVn(90); // ~1.5s
 }
 #else
 #define camtrace(s,c)
@@ -50,7 +56,12 @@ static void cam_settle(void)
 
 static u8 cam_workarea[64*1024] __attribute__((aligned(64)));
 static u8 cam_jpegbuf[32*1024] __attribute__((aligned(64)));
-static u32 cam_rgba[CAM_JPEG_W*CAM_JPEG_H] __attribute__((aligned(64)));
+// YCbCr output of the hardware JPEG decoder for up to 480x272 (the
+// Go!Cam's native size). The Y plane at the start IS the grayscale
+// image, so no RGBA conversion buffer is needed.
+#define CAM_MAX_W 480
+#define CAM_MAX_H 272
+static u8 cam_ycbcr[CAM_MAX_W*CAM_MAX_H*2] __attribute__((aligned(64)));
 
 // Double buffered grayscale output, single writer / single reader
 static unsigned char cam_gray[2][CAM_OUT_H*CAM_OUT_W];
@@ -58,14 +69,73 @@ static volatile int cam_front=0;    // last completed buffer
 static volatile int cam_got_frame=0;
 static volatile int cam_running=0;
 
-static int cam_started=0;           // usb video started
+static int cam_started=0;           // camera machinery running
+static int cam_live=0;              // frames currently arriving
 static volatile int cam_needs_reinit=0; // set on resume from suspend
 static SceUID cam_thid=-1;
 static unsigned int cam_testpat=0;  // test pattern phase
 static PspUsbCamSetupVideoParam cam_params; // kept for reinit after suspend
+static PspUsbCamSetupVideoExParam cam_params_ex;
+static int cam_use_ex=0; // whether SetupVideoEx succeeded
 
-// Bring the camera back after a suspend/resume cycle (USB loses all
-// state). Runs on the capture thread.
+// The Go!Cam ignores SetupVideo's resolution request and streams its
+// native 480x272 preview, whose frames the 160x120 JPEG context then
+// rejects (0x80650020). Retail camera games use sceUsbCamSetupVideoEx;
+// try that first so the camera actually delivers 160x120.
+static int pspcam_setup(void)
+{
+	int r;
+
+	// NOTE: SetupVideoEx returns success but the camera never starts
+	// streaming (LED stays off) - the undocumented fields need values
+	// we do not know. Plain SetupVideo streams reliably (at the
+	// camera's native 480x272, which the YCbCr decode path handles).
+	memset(&cam_params,0,sizeof(cam_params));
+	cam_params.size=sizeof(cam_params);
+	cam_params.resolution=PSP_USBCAM_RESOLUTION_160_120;
+	cam_params.framerate=PSP_USBCAM_FRAMERATE_15_FPS;
+	cam_params.wb=PSP_USBCAM_WB_AUTO;
+	cam_params.saturation=125;
+	cam_params.brightness=128;
+	cam_params.contrast=64;
+	cam_params.sharpness=0;
+	cam_params.effectmode=PSP_USBCAM_EFFECTMODE_NORMAL;
+	cam_params.framesize=sizeof(cam_jpegbuf);
+	cam_params.evlevel=PSP_USBCAM_EVLEVEL_0_0;
+	r=sceUsbCamSetupVideo(&cam_params,cam_workarea,sizeof(cam_workarea));
+	camtrace("cam setup",r);
+	cam_settle();
+	if (r>=0){
+		cam_use_ex=0;
+		return 0;
+	}
+
+	memset(&cam_params_ex,0,sizeof(cam_params_ex));
+	cam_params_ex.size=sizeof(cam_params_ex);
+	cam_params_ex.unk=9; // per pspsdk: "set it to 9 at the moment"
+	cam_params_ex.resolution=PSP_USBCAM_RESOLUTION_EX_160_120;
+	cam_params_ex.framerate=PSP_USBCAM_FRAMERATE_15_FPS;
+	cam_params_ex.wb=PSP_USBCAM_WB_AUTO;
+	cam_params_ex.saturation=125;
+	cam_params_ex.brightness=128;
+	cam_params_ex.contrast=64;
+	cam_params_ex.sharpness=0;
+	cam_params_ex.effectmode=PSP_USBCAM_EFFECTMODE_NORMAL;
+	cam_params_ex.framesize=sizeof(cam_jpegbuf);
+	cam_params_ex.evlevel=PSP_USBCAM_EVLEVEL_0_0;
+	r=sceUsbCamSetupVideoEx(&cam_params_ex,cam_workarea,sizeof(cam_workarea));
+	camtrace("cam setupex",r);
+	cam_settle();
+	if (r>=0){
+		cam_use_ex=1;
+		return 0;
+	}
+	return -1;
+}
+
+// Full camera bring-up: activate, wait for the device, set up video,
+// start streaming. Used for the first attach, after suspend/resume,
+// and after a disconnect. Runs on the capture thread.
 static int pspcam_reactivate(void)
 {
 	int i;
@@ -86,9 +156,8 @@ static int pspcam_reactivate(void)
 	if (!(sceUsbGetState()&PSP_USB_CONNECTION_ESTABLISHED))
 		return -1;
 	cam_settle();
-	if (sceUsbCamSetupVideo(&cam_params,cam_workarea,sizeof(cam_workarea))<0)
+	if (pspcam_setup()<0)
 		return -1;
-	cam_settle();
 	if (sceUsbCamStartVideo()<0)
 		return -1;
 	return 0;
@@ -103,10 +172,17 @@ static int pspcam_thread(SceSize args, void *argp)
 		if (cam_needs_reinit){
 			cam_needs_reinit=0;
 			if (pspcam_reactivate()<0){
-				// camera gone (unplugged during sleep?) - show the
-				// test pattern and retry every few seconds
+				// no camera right now (not attached yet, unplugged, or
+				// lost across suspend): test pattern + a prompt, then
+				// keep retrying - plugging the camera in at any moment
+				// brings the viewfinder live within a few seconds
 				cam_got_frame=0;
-				sceKernelDelayThread(3*1000*1000);
+				cam_live=0;
+				// re-issued every retry so the prompt stays on screen
+				// until a camera is actually connected
+				renderer_set_msg("Connect Go!Cam for live video");
+				for (i=0;i<30 && cam_running;i++)
+					sceKernelDelayThread(100*1000);
 				if (cam_running)
 					cam_needs_reinit=1;
 				continue;
@@ -115,6 +191,17 @@ static int pspcam_thread(SceSize args, void *argp)
 		}
 
 		size=sceUsbCamReadVideoFrameBlocking(cam_jpegbuf,sizeof(cam_jpegbuf));
+#if CAMTRACE
+		{
+			static int traced_read=0;
+			if (traced_read<5){
+				char lbl[32];
+				traced_read++;
+				sprintf(lbl,"read %d",traced_read);
+				camtrace(lbl,size);
+			}
+		}
+#endif
 		if (size<=0){
 			// persistent errors mean the driver lost its state
 			// (suspend/resume) - reactivate
@@ -124,18 +211,87 @@ static int pspcam_thread(SceSize args, void *argp)
 			continue;
 		}
 		fails=0;
-		if (sceJpegDecodeMJpeg(cam_jpegbuf,size,(u8*)cam_rgba,0)<=0)
-			continue;
+		{
+			int fw,fh,info=0;
+			int need=sceJpegGetOutputInfo(cam_jpegbuf,size,&info,0);
+#if CAMTRACE
+			{
+				static int traced_info=0;
+				if (traced_info<2){
+					traced_info++;
+					camtrace("outinfo",need);
+				}
+			}
+#endif
+			if (need<=0||need>(int)sizeof(cam_ycbcr))
+				continue;
+			{
+				int dec=sceJpegDecodeMJpegYCbCr(cam_jpegbuf,size,cam_ycbcr,need,0);
+#if CAMTRACE
+				{
+					static int traced_dec=0;
+					if (traced_dec<3){
+						char lbl[32];
+						traced_dec++;
+						sprintf(lbl,"decode %d",traced_dec);
+						camtrace(lbl,dec);
+					}
+				}
+#endif
+				if (dec<=0)
+					continue;
+				fw=(dec>>16)&0xffff;
+				fh=dec&0xffff;
+			}
+			if (fw<16||fh<16||fw>CAM_MAX_W||fh>CAM_MAX_H)
+				continue;
 
-		// 160x120 RGBA -> 128x120 grayscale (crop 16 pixels each side)
-		dst=cam_gray[cam_front^1];
-		i=0;
-		for (y=0;y<CAM_OUT_H;y++){
-			u32 *src=&cam_rgba[y*CAM_JPEG_W+(CAM_JPEG_W-CAM_OUT_W)/2];
-			for (x=0;x<CAM_OUT_W;x++){
-				u32 c=src[x];
-				u32 r=c&0xff,g=(c>>8)&0xff,b=(c>>16)&0xff;
-				dst[i++]=(unsigned char)((r*77+g*151+b*28)>>8);
+			// Y plane (whatever size arrived) -> 128x120: crop the widest
+			// centered region with the sensor's aspect, nearest sample.
+			// The Go!Cam lens swivels: when it faces away from the user
+			// the sensor is physically rotated 180 degrees, so rotate the
+			// image back (this is what sceUsbCamGetLensDirection is for).
+			dst=cam_gray[cam_front^1];
+#if CAMTRACE==0
+			if (!cam_live){
+				// announce every (re)connection with the frame size
+				char m[48];
+				sprintf(m,"GBCam live %dx%d",fw,fh);
+				renderer_set_msg(m);
+			}
+#endif
+			cam_live=1;
+			{
+				// JPEG frames are padded to 16-pixel MCU blocks: the
+				// requested 160x120 arrives as 160x128 with 8 rows of
+				// garbage at the bottom. Exclude the padding, then crop
+				// the centered 128:120 region - for 160x120 content that
+				// is an exact 1:1 pixel mapping onto the sensor.
+				int content_h=fh;
+				int crop_w,x0,flip;
+				if (fh==128)
+					content_h=120;
+				crop_w=(content_h*CAM_OUT_W)/CAM_OUT_H;
+				if (crop_w>fw)
+					crop_w=fw;
+				x0=(fw-crop_w)/2;
+				// direction is nonzero with the lens facing the user
+				// (selfie), zero when swiveled away - flip when away
+				flip=(sceUsbCamGetLensDirection()==0);
+				i=0;
+				for (y=0;y<CAM_OUT_H;y++){
+					int sy=(y*content_h)/CAM_OUT_H;
+					const u8 *src;
+					if (flip)
+						sy=content_h-1-sy;
+					src=&cam_ycbcr[sy*fw];
+					for (x=0;x<CAM_OUT_W;x++){
+						int sx=x0+(x*crop_w)/CAM_OUT_W;
+						if (flip)
+							sx=fw-1-sx;
+						dst[i++]=src[sx];
+					}
+				}
 			}
 		}
 		cam_front^=1;
@@ -146,28 +302,30 @@ static int pspcam_thread(SceSize args, void *argp)
 
 int pspcam_init(void)
 {
-	int i;
-
 	if (cam_started)
 		return 0;
 
 	int r;
+	static int cam_modules_loaded=0;
 
-	r=sceUtilityLoadUsbModule(PSP_USB_MODULE_ACC);
-	camtrace("usbmod acc",r);
-	cam_settle();
-	if (r<0)
-		return -1;
-	r=sceUtilityLoadUsbModule(PSP_USB_MODULE_CAM);
-	camtrace("usbmod cam",r);
-	cam_settle();
-	if (r<0)
-		return -1;
-	r=sceUtilityLoadAvModule(PSP_AV_MODULE_AVCODEC);
-	camtrace("avmod avcodec",r);
-	cam_settle();
-	if (r<0)
-		return -1; // sceJpeg stubs would be unresolved - do not touch them
+	if (!cam_modules_loaded){
+		r=sceUtilityLoadUsbModule(PSP_USB_MODULE_ACC);
+		camtrace("usbmod acc",r);
+		cam_settle();
+		if (r<0)
+			return -1;
+		r=sceUtilityLoadUsbModule(PSP_USB_MODULE_CAM);
+		camtrace("usbmod cam",r);
+		cam_settle();
+		if (r<0)
+			return -1;
+		r=sceUtilityLoadAvModule(PSP_AV_MODULE_AVCODEC);
+		camtrace("avmod avcodec",r);
+		cam_settle();
+		if (r<0)
+			return -1; // sceJpeg stubs would be unresolved - do not touch them
+		cam_modules_loaded=1;
+	}
 
 	r=sceUsbStart(PSP_USBBUS_DRIVERNAME,0,0);
 	camtrace("usbstart bus",r);
@@ -181,26 +339,6 @@ int pspcam_init(void)
 	r=sceUsbStart(PSP_USBCAMMIC_DRIVERNAME,0,0);
 	camtrace("usbstart cammic",r);
 	cam_settle();
-	r=sceUsbActivate(PSP_USBCAM_PID);
-	camtrace("usbactivate",r);
-	cam_settle();
-	if (r<0)
-		return -2;
-
-	// wait up to ~3s for the camera to be attached
-	for (i=0;i<60;i++){
-		if (sceUsbGetState()&PSP_USB_CONNECTION_ESTABLISHED)
-			break;
-		sceKernelDelayThread(50*1000);
-	}
-	r=sceUsbGetState();
-	camtrace("usbstate",r);
-	cam_settle();
-	if (!(r&PSP_USB_CONNECTION_ESTABLISHED)){
-		sceUsbDeactivate(PSP_USBCAM_PID);
-		return -3;
-	}
-
 	r=sceJpegInitMJpeg();
 	camtrace("jpeg init",r);
 	cam_settle();
@@ -212,31 +350,11 @@ int pspcam_init(void)
 	if (r<0)
 		return -4;
 
-	camtrace("setup video",0);
-	memset(&cam_params,0,sizeof(cam_params));
-	cam_params.size=sizeof(cam_params);
-	cam_params.resolution=PSP_USBCAM_RESOLUTION_160_120;
-	cam_params.framerate=PSP_USBCAM_FRAMERATE_15_FPS;
-	cam_params.wb=PSP_USBCAM_WB_AUTO;
-	cam_params.saturation=125;
-	cam_params.brightness=128;
-	cam_params.contrast=64;
-	cam_params.sharpness=0;
-	cam_params.effectmode=PSP_USBCAM_EFFECTMODE_NORMAL;
-	cam_params.framesize=sizeof(cam_jpegbuf);
-	cam_params.evlevel=PSP_USBCAM_EVLEVEL_0_0;
-	r=sceUsbCamSetupVideo(&cam_params,cam_workarea,sizeof(cam_workarea));
-	camtrace("cam setup",r);
-	cam_settle();
-	if (r<0)
-		return -5;
-	r=sceUsbCamStartVideo();
-	camtrace("cam start",r);
-	cam_settle();
-	if (r<0)
-		return -6;
-
-	cam_needs_reinit=0;
+	// The capture thread owns attaching to the camera (activate, wait,
+	// setup, start) - so the ROM loads fine with no camera plugged in,
+	// and one plugged in later goes live automatically.
+	cam_live=0;
+	cam_needs_reinit=1;
 	cam_running=1;
 	cam_thid=sceKernelCreateThread("gbcam_thread",pspcam_thread,0x30,0x8000,0,0);
 	if (cam_thid<0){
@@ -256,12 +374,12 @@ void pspcam_term(void)
 	if (!cam_started)
 		return;
 	cam_running=0;
+	sceUsbCamStopVideo(); // unblocks sceUsbCamReadVideoFrameBlocking
 	if (cam_thid>=0){
 		sceKernelWaitThreadEnd(cam_thid,NULL);
 		sceKernelDeleteThread(cam_thid);
 		cam_thid=-1;
 	}
-	sceUsbCamStopVideo();
 	sceJpegDeleteMJpeg();
 	sceJpegFinishMJpeg();
 	sceUsbDeactivate(PSP_USBCAM_PID);
