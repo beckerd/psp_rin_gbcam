@@ -30,11 +30,15 @@ Non-camera ROMs behave exactly as before.
 
 ## Install
 
-1. Copy the folder structure to your memory stick:
+1. Grab the ready-made folder from `release/RIN_GBCamera_<version>/` in this
+   repo (or the zip on the Releases page) and copy the whole folder to
+   `ms0:/PSP/GAME/`:
    ```
-   ms0:/PSP/GAME/RIN/EBOOT.PBP     (from the Releases page, or build it)
-   ms0:/PSP/GAME/RIN/ROMS/         (your ROMs)
+   ms0:/PSP/GAME/RIN_GBCamera_v1.0/EBOOT.PBP
+   ms0:/PSP/GAME/RIN_GBCamera_v1.0/RINMENU.PNG
+   ms0:/PSP/GAME/RIN_GBCamera_v1.0/ROMS/        <- put your ROMs here
    ```
+   RIN creates `SAVE/` and `CHEAT/` next to the EBOOT on first boot.
 2. Launch RIN from the XMB, pick the camera ROM from the file browser.
 3. With the Go!Cam attached you get live video in the viewfinder (first load
    takes a few extra seconds while the USB camera starts). Photos you take
@@ -50,8 +54,15 @@ Needs a current [pspdev](https://pspdev.github.io/) toolchain:
 
 ```sh
 export PATH="$HOME/pspdev/bin:$PATH"
-make            # -> EBOOT.PBP
+make            # dev build      -> EBOOT.PBP
+make release    # clean rebuild  -> release/RIN_GBCamera_<version>/ (+ .zip)
 ```
+
+`release/RIN_GBCamera_<version>/` is the tested, ready-to-copy memory stick
+folder committed to the repo — if you just want to try it, that folder is
+all you need (see Install). Cutting a new release: bump `VERSION` in the
+Makefile, `make release`, test on real hardware, commit the new release
+folder, tag, and attach the generated zip to the GitHub Release.
 
 ## Troubleshooting
 

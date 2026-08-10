@@ -25,3 +25,5 @@ lib/zlib122
 EBOOT.PBP
 PARAM.SFO
 .DS_Store
+!release/RIN_GBCamera_*/EBOOT.PBP
+release/*.zip

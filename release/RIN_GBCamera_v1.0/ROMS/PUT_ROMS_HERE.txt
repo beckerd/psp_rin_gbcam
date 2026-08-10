@@ -1,0 +1,3 @@
+Put your Game Boy / Game Boy Color ROMs here (.gb/.gbc, also .zip/.gz).
+The Game Boy Camera ROM (cart type 0xFC) enables the camera.
+No ROMs are included or distributed with this project.

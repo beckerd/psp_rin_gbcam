@@ -51,3 +51,24 @@ install :
 	cp -f *.elf ${DST}
 	#chmod 777 ${DST}/*.prx
 	chmod 777 ${DST}/*.elf
+
+# Release: clean rebuild, then assemble a ready-to-copy memory stick
+# folder in release/RIN_GBCamera_$(VERSION)/ - the whole folder goes to
+# ms0:/PSP/GAME/ as-is. Also zips it for attaching to a GitHub Release.
+# Process: make release, test release/RIN_GBCamera_*/EBOOT.PBP on real
+# hardware, commit, tag, attach the zip to the GitHub Release.
+VERSION = v1.0
+RELDIR = release/RIN_GBCamera_$(VERSION)
+
+release :
+	$(MAKE) clean
+	$(MAKE) EBOOT.PBP
+	rm -rf $(RELDIR)
+	mkdir -p $(RELDIR)/ROMS
+	cp -f EBOOT.PBP $(RELDIR)/EBOOT.PBP
+	cp -f RINMENU.PNG $(RELDIR)/RINMENU.PNG
+	printf 'Put your Game Boy / Game Boy Color ROMs here (.gb/.gbc, also .zip/.gz).\nThe Game Boy Camera ROM (cart type 0xFC) enables the camera.\nNo ROMs are included or distributed with this project.\n' > $(RELDIR)/ROMS/PUT_ROMS_HERE.txt
+	cd release && rm -f RIN_GBCamera_$(VERSION).zip && zip -q -r RIN_GBCamera_$(VERSION).zip RIN_GBCamera_$(VERSION)
+	@ls -lR release
+
+.PHONY: release
