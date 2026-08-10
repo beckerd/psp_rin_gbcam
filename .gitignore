@@ -22,3 +22,6 @@ lib/zlib122
 *.elf
 /pspdev_new/
 /pspdev_old/
+EBOOT.PBP
+PARAM.SFO
+.DS_Store
