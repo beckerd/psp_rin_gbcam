@@ -78,6 +78,11 @@ folder, tag, and attach the generated zip to the GitHub Release.
 
 ## Troubleshooting
 
+When the camera goes live, a `GBCam WxH` toast shows the decoded frame size
+once — include it in any report about image problems (the expected value
+with a Go!Cam is `160x128`: 160x120 content plus 8 rows of JPEG block
+padding, which RIN excludes).
+
 Two on-screen diagnostic tracers are built in (both off by default):
 
 - `BOOTTRACE` in `main.c` — flashes a color / stage number at each boot
