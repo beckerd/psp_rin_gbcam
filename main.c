@@ -7,7 +7,7 @@
 
 PSP_MODULE_INFO("Rin 1.32 RM", PSP_MODULE_USER, VERS, REVS);
 PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER);
-PSP_HEAP_SIZE_MAX();
+PSP_HEAP_SIZE_KB(-1); // modern pspsdk has no PSP_HEAP_SIZE_MAX; -1 = all free memory
 
 volatile int bSleep=0;
 int bMenu=0;
@@ -328,12 +328,39 @@ void mainloop(void)
 	}
 }
 
+// Boot tracer: set BOOTTRACE 1 to flash a color / stage number at each
+// boot stage so a hardware hang names its own location.
+#define BOOTTRACE 0
+#if BOOTTRACE
+static void boot_stage(int r,int g,int b)
+{
+	pgFillvram(RGB(r,g,b));
+	pgScreenFlipV();
+	pgWaitVn(30); // ~0.5s
+}
+
+// Numbered sub-stage tracer, callable from gbcore/rewind too
+void rin_bootstage(int n, const char *info)
+{
+	char buf[128];
+	pgFillvram(0);
+	sprintf(buf,"BOOT STAGE %d %s",n,info?info:"");
+	mh_print(30,30,buf,RGB(255,255,255));
+	pgScreenFlipV();
+	pgWaitVn(25); // ~0.4s
+}
+#else
+#define boot_stage(r,g,b)
+void rin_bootstage(int n, const char *info){}
+#endif
+
 int main(int argc, char *argv[])
 {
 	int romsize, ramsize;
 	char *p, tmp[MAX_PATH];
 	
 	pgInit();
+	boot_stage(255,0,0); // RED : pgInit ok
 
 	strcpy(RinPath, argv[0]);
 	p = strrchr(RinPath, '/');
@@ -342,13 +369,19 @@ int main(int argc, char *argv[])
 
 	SetupCallbacks();
 	pgScreenFrame(2,0);
+	boot_stage(255,128,0); // ORANGE : callbacks + screen frame ok
 	wavoutInit();
+	boot_stage(255,255,0); // YELLOW : audio ok
     max_rewind_memory = establish_max_rewind_memory();
+	boot_stage(0,255,0); // GREEN : rewind memory probe ok
 
 	load_config();
+	boot_stage(0,255,255); // CYAN : config ok
 	bBitmap = load_menu_bg();
 	if(bBitmap) bgbright_change();
+	boot_stage(0,0,255); // BLUE : menu bg ok
 	if(setting.sound) wavout_enable=1;
+	boot_stage(255,0,255); // MAGENTA : audio output enabled
 
 	strcpy(tmp,RinPath);
 	strcat(tmp,"SAVE");
@@ -356,8 +389,10 @@ int main(int argc, char *argv[])
 	strcpy(tmp,RinPath);
 	strcat(tmp,"CHEAT");
 	sceIoMkdir(tmp,0777);
+	boot_stage(255,255,255); // WHITE : save/cheat dirs ok
 
 	gb_init();
+	boot_stage(128,128,128); // GRAY : gb core init ok
 	strcpy(RomPath,setting.lastpath);
 	for(;;){
 		if (!getFilePath(RomPath,EXT_GB|EXT_GZ|EXT_ZIP))

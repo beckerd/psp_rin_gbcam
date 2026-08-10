@@ -10,11 +10,13 @@ OBJS = gbcore/cpu.o gbcore/gb.o gbcore/lcd.o gbcore/sgb.o \
 
 INCDIR		=
 
-ARCHFLAGS =-mgp32 -mlong32 -msingle-float -mabi=eabi
-CFLAGS = -Wall -fomit-frame-pointer $(ARCHFLAGS) -G3 -Wdouble-promotion
+# Modern pspdev toolchain: no legacy ABI flags, -G0 like every current
+# pspsdk project. Old code needs gnu89 inline semantics, no strict
+# aliasing and downgraded pointer-type errors.
+CFLAGS = -Wall -fomit-frame-pointer -G0 -Wdouble-promotion -std=gnu17 -fgnu89-inline -fpermissive -fno-strict-aliasing -fwrapv
 
 ifeq ($(MODE),REL)
-CFLAGS += -O3
+CFLAGS += -O2
 else
 CFLAGS += -O0 -ggdb -gdwarf-2
 endif
@@ -24,9 +26,10 @@ ASFLAGS	= $(CFLAGS)
 
 LIBDIR	=
 LDFLAGS	= 
-LIBS = lib/unziplib.a lib/libpng.a -lz -lc -lm -lpspnet_inet -lpspuser -lpsppower -lpspaudio -lpsprtc
+LIBS = lib/unziplib.a lib/libpng.a -lz -lc -lm -lpspuser -lpsppower -lpspaudio -lpsprtc
 
-BUILD_PRX = 0
+BUILD_PRX = 1
+PSP_FW_VERSION = 660
 
 EXTRA_TARGETS = EBOOT.PBP
 PSP_EBOOT_ICON = ICON0.PNG

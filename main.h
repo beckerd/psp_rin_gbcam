@@ -3,7 +3,13 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
+
+// newlib dropped stricmp
+#ifndef stricmp
+#define stricmp strcasecmp
+#endif
 #include <psptypes.h>
 #include <psprtc.h>
 #include <pspiofilemgr.h>

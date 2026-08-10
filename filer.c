@@ -288,7 +288,7 @@ void getDir(const char *path, u32 ext) {
 		memset(&files[nfiles], 0x00, sizeof(SceIoDirent));
 		if(sceIoDread(fd, &files[nfiles])<=0) break;
 		if(files[nfiles].d_name[0] == '.') continue;
-		if(files[nfiles].d_stat.st_attr == FIO_SO_IFDIR){
+		if(files[nfiles].d_stat.st_attr & FIO_SO_IFDIR){
 			strcat(files[nfiles].d_name, "/");
 			sortfiles[nfiles] = files + nfiles;
 			nfiles++;
@@ -390,6 +390,19 @@ int getFilePath(char *fullpath, u32 ext)
 	}
 	else{
 		strcpy(path,"ms0:/");
+	}
+
+	// Saved path can be stale (deleted folder, or running under an
+	// emulator that mounts the homebrew dir somewhere other than ms0:) -
+	// fall back to the directory RIN was started from.
+	{
+		int dfd = sceIoDopen(path);
+		if (dfd < 0){
+			strcpy(path, RinPath);
+			tmp[0] = 0;
+		}
+		else
+			sceIoDclose(dfd);
 	}
 
 	getDir(path, ext);

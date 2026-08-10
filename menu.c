@@ -1079,12 +1079,12 @@ int rin_stateslot(int type)
 				sprintf(msg,"%d - None", i);
 			}else{
 				sprintf(msg, "%d - %04d/%02d/%02d %02d:%02d:%02d", i,
-					files[nState[i]].d_stat.st_mtime.year,
-					files[nState[i]].d_stat.st_mtime.month,
-					files[nState[i]].d_stat.st_mtime.day,
-					files[nState[i]].d_stat.st_mtime.hour,
-					files[nState[i]].d_stat.st_mtime.minute,
-					files[nState[i]].d_stat.st_mtime.second);
+					files[nState[i]].d_stat.sce_st_mtime.year,
+					files[nState[i]].d_stat.sce_st_mtime.month,
+					files[nState[i]].d_stat.sce_st_mtime.day,
+					files[nState[i]].d_stat.sce_st_mtime.hour,
+					files[nState[i]].d_stat.sce_st_mtime.minute,
+					files[nState[i]].d_stat.sce_st_mtime.second);
 			}
 			pgPrint(x,y++,setting.color[i==sel?2:3],msg);
 		}

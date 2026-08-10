@@ -1,7 +1,13 @@
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
 #include "gz.h"
+
+// newlib dropped stricmp
+#ifndef stricmp
+#define stricmp strcasecmp
+#endif
 
 int gzGetOrigName(const char *path, char *out, gzFile fd)
 {
