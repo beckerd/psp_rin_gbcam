@@ -19,16 +19,22 @@
 
 // On-screen trace of camera bring-up: real firmware crashes where the
 // emulator (PPSSPP) fakes success, so show each step + result code.
-#define CAMTRACE 0
+#define CAMTRACE 1
 #if CAMTRACE
 static void camtrace(const char *step,int code)
 {
 	char buf[96];
-	sprintf(buf,"GBCAM %s = %08X",step,code);
+	int y;
+	sprintf(buf,"%08X",code);
 	pgFillvram(0);
-	mh_print(30,30,buf,0xFFFF);
+	// label + code on separate lines down the LEFT MARGIN: the centered
+	// game window covers mid-screen when the capture thread traces
+	for (y=6;y<250;y+=40){
+		mh_print(2,y,step,0xFFFF);
+		mh_print(2,y+12,buf,0xFFFF);
+	}
 	pgScreenFlipV();
-	pgWaitVn(45); // ~0.75s
+	pgWaitVn(90); // ~1.5s
 }
 #else
 #define camtrace(s,c)
@@ -63,6 +69,59 @@ static volatile int cam_needs_reinit=0; // set on resume from suspend
 static SceUID cam_thid=-1;
 static unsigned int cam_testpat=0;  // test pattern phase
 static PspUsbCamSetupVideoParam cam_params; // kept for reinit after suspend
+static PspUsbCamSetupVideoExParam cam_params_ex;
+static int cam_use_ex=0; // whether SetupVideoEx succeeded
+
+// The Go!Cam ignores SetupVideo's resolution request and streams its
+// native 480x272 preview, whose frames the 160x120 JPEG context then
+// rejects (0x80650020). Retail camera games use sceUsbCamSetupVideoEx;
+// try that first so the camera actually delivers 160x120.
+static int pspcam_setup(void)
+{
+	int r;
+
+	memset(&cam_params_ex,0,sizeof(cam_params_ex));
+	cam_params_ex.size=sizeof(cam_params_ex);
+	cam_params_ex.unk=9; // per pspsdk: "set it to 9 at the moment"
+	cam_params_ex.resolution=PSP_USBCAM_RESOLUTION_EX_160_120;
+	cam_params_ex.framerate=PSP_USBCAM_FRAMERATE_15_FPS;
+	cam_params_ex.wb=PSP_USBCAM_WB_AUTO;
+	cam_params_ex.saturation=125;
+	cam_params_ex.brightness=128;
+	cam_params_ex.contrast=64;
+	cam_params_ex.sharpness=0;
+	cam_params_ex.effectmode=PSP_USBCAM_EFFECTMODE_NORMAL;
+	cam_params_ex.framesize=sizeof(cam_jpegbuf);
+	cam_params_ex.evlevel=PSP_USBCAM_EVLEVEL_0_0;
+	r=sceUsbCamSetupVideoEx(&cam_params_ex,cam_workarea,sizeof(cam_workarea));
+	camtrace("cam setupex",r);
+	cam_settle();
+	if (r>=0){
+		cam_use_ex=1;
+		return 0;
+	}
+
+	memset(&cam_params,0,sizeof(cam_params));
+	cam_params.size=sizeof(cam_params);
+	cam_params.resolution=PSP_USBCAM_RESOLUTION_160_120;
+	cam_params.framerate=PSP_USBCAM_FRAMERATE_15_FPS;
+	cam_params.wb=PSP_USBCAM_WB_AUTO;
+	cam_params.saturation=125;
+	cam_params.brightness=128;
+	cam_params.contrast=64;
+	cam_params.sharpness=0;
+	cam_params.effectmode=PSP_USBCAM_EFFECTMODE_NORMAL;
+	cam_params.framesize=sizeof(cam_jpegbuf);
+	cam_params.evlevel=PSP_USBCAM_EVLEVEL_0_0;
+	r=sceUsbCamSetupVideo(&cam_params,cam_workarea,sizeof(cam_workarea));
+	camtrace("cam setup",r);
+	cam_settle();
+	if (r>=0){
+		cam_use_ex=0;
+		return 0;
+	}
+	return -1;
+}
 
 // Bring the camera back after a suspend/resume cycle (USB loses all
 // state). Runs on the capture thread.
@@ -86,8 +145,14 @@ static int pspcam_reactivate(void)
 	if (!(sceUsbGetState()&PSP_USB_CONNECTION_ESTABLISHED))
 		return -1;
 	cam_settle();
-	if (sceUsbCamSetupVideo(&cam_params,cam_workarea,sizeof(cam_workarea))<0)
-		return -1;
+	if (cam_use_ex){
+		if (sceUsbCamSetupVideoEx(&cam_params_ex,cam_workarea,sizeof(cam_workarea))<0)
+			return -1;
+	}
+	else{
+		if (sceUsbCamSetupVideo(&cam_params,cam_workarea,sizeof(cam_workarea))<0)
+			return -1;
+	}
 	cam_settle();
 	if (sceUsbCamStartVideo()<0)
 		return -1;
@@ -115,6 +180,17 @@ static int pspcam_thread(SceSize args, void *argp)
 		}
 
 		size=sceUsbCamReadVideoFrameBlocking(cam_jpegbuf,sizeof(cam_jpegbuf));
+#if CAMTRACE
+		{
+			static int traced_read=0;
+			if (traced_read<5){
+				char lbl[32];
+				traced_read++;
+				sprintf(lbl,"read %d",traced_read);
+				camtrace(lbl,size);
+			}
+		}
+#endif
 		if (size<=0){
 			// persistent errors mean the driver lost its state
 			// (suspend/resume) - reactivate
@@ -124,8 +200,22 @@ static int pspcam_thread(SceSize args, void *argp)
 			continue;
 		}
 		fails=0;
-		if (sceJpegDecodeMJpeg(cam_jpegbuf,size,(u8*)cam_rgba,0)<=0)
-			continue;
+		{
+			int dec=sceJpegDecodeMJpeg(cam_jpegbuf,size,(u8*)cam_rgba,0);
+#if CAMTRACE
+			{
+				static int traced_dec=0;
+				if (traced_dec<3){
+					char lbl[32];
+					traced_dec++;
+					sprintf(lbl,"decode %d",traced_dec);
+					camtrace(lbl,dec);
+				}
+			}
+#endif
+			if (dec<=0)
+				continue;
+		}
 
 		// 160x120 RGBA -> 128x120 grayscale (crop 16 pixels each side)
 		dst=cam_gray[cam_front^1];
@@ -212,23 +302,7 @@ int pspcam_init(void)
 	if (r<0)
 		return -4;
 
-	camtrace("setup video",0);
-	memset(&cam_params,0,sizeof(cam_params));
-	cam_params.size=sizeof(cam_params);
-	cam_params.resolution=PSP_USBCAM_RESOLUTION_160_120;
-	cam_params.framerate=PSP_USBCAM_FRAMERATE_15_FPS;
-	cam_params.wb=PSP_USBCAM_WB_AUTO;
-	cam_params.saturation=125;
-	cam_params.brightness=128;
-	cam_params.contrast=64;
-	cam_params.sharpness=0;
-	cam_params.effectmode=PSP_USBCAM_EFFECTMODE_NORMAL;
-	cam_params.framesize=sizeof(cam_jpegbuf);
-	cam_params.evlevel=PSP_USBCAM_EVLEVEL_0_0;
-	r=sceUsbCamSetupVideo(&cam_params,cam_workarea,sizeof(cam_workarea));
-	camtrace("cam setup",r);
-	cam_settle();
-	if (r<0)
+	if (pspcam_setup()<0)
 		return -5;
 	r=sceUsbCamStartVideo();
 	camtrace("cam start",r);
