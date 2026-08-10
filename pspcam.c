@@ -310,22 +310,26 @@ int pspcam_init(void)
 		return 0;
 
 	int r;
+	static int cam_modules_loaded=0;
 
-	r=sceUtilityLoadUsbModule(PSP_USB_MODULE_ACC);
-	camtrace("usbmod acc",r);
-	cam_settle();
-	if (r<0)
-		return -1;
-	r=sceUtilityLoadUsbModule(PSP_USB_MODULE_CAM);
-	camtrace("usbmod cam",r);
-	cam_settle();
-	if (r<0)
-		return -1;
-	r=sceUtilityLoadAvModule(PSP_AV_MODULE_AVCODEC);
-	camtrace("avmod avcodec",r);
-	cam_settle();
-	if (r<0)
-		return -1; // sceJpeg stubs would be unresolved - do not touch them
+	if (!cam_modules_loaded){
+		r=sceUtilityLoadUsbModule(PSP_USB_MODULE_ACC);
+		camtrace("usbmod acc",r);
+		cam_settle();
+		if (r<0)
+			return -1;
+		r=sceUtilityLoadUsbModule(PSP_USB_MODULE_CAM);
+		camtrace("usbmod cam",r);
+		cam_settle();
+		if (r<0)
+			return -1;
+		r=sceUtilityLoadAvModule(PSP_AV_MODULE_AVCODEC);
+		camtrace("avmod avcodec",r);
+		cam_settle();
+		if (r<0)
+			return -1; // sceJpeg stubs would be unresolved - do not touch them
+		cam_modules_loaded=1;
+	}
 
 	r=sceUsbStart(PSP_USBBUS_DRIVERNAME,0,0);
 	camtrace("usbstart bus",r);
@@ -398,12 +402,12 @@ void pspcam_term(void)
 	if (!cam_started)
 		return;
 	cam_running=0;
+	sceUsbCamStopVideo(); // unblocks sceUsbCamReadVideoFrameBlocking
 	if (cam_thid>=0){
 		sceKernelWaitThreadEnd(cam_thid,NULL);
 		sceKernelDeleteThread(cam_thid);
 		cam_thid=-1;
 	}
-	sceUsbCamStopVideo();
 	sceJpegDeleteMJpeg();
 	sceJpegFinishMJpeg();
 	sceUsbDeactivate(PSP_USBCAM_PID);
