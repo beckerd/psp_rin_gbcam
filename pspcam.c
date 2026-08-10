@@ -250,9 +250,30 @@ static int pspcam_thread(SceSize args, void *argp)
 			// the sensor is physically rotated 180 degrees, so rotate the
 			// image back (this is what sceUsbCamGetLensDirection is for).
 			dst=cam_gray[cam_front^1];
+#if CAMTRACE==0
 			{
-				int crop_w=(fh*CAM_OUT_W)/CAM_OUT_H;
-				int x0,flip;
+				// one-shot: report the true frame size via the message
+				// overlay (diagnosis without the full trace build)
+				static int dims_shown=0;
+				if (!dims_shown){
+					char m[48];
+					dims_shown=1;
+					sprintf(m,"GBCam %dx%d",fw,fh);
+					renderer_set_msg(m);
+				}
+			}
+#endif
+			{
+				// JPEG frames are padded to 16-pixel MCU blocks: the
+				// requested 160x120 arrives as 160x128 with 8 rows of
+				// garbage at the bottom. Exclude the padding, then crop
+				// the centered 128:120 region - for 160x120 content that
+				// is an exact 1:1 pixel mapping onto the sensor.
+				int content_h=fh;
+				int crop_w,x0,flip;
+				if (fh==128)
+					content_h=120;
+				crop_w=(content_h*CAM_OUT_W)/CAM_OUT_H;
 				if (crop_w>fw)
 					crop_w=fw;
 				x0=(fw-crop_w)/2;
@@ -261,10 +282,10 @@ static int pspcam_thread(SceSize args, void *argp)
 				flip=(sceUsbCamGetLensDirection()==0);
 				i=0;
 				for (y=0;y<CAM_OUT_H;y++){
-					int sy=(y*fh)/CAM_OUT_H;
+					int sy=(y*content_h)/CAM_OUT_H;
 					const u8 *src;
 					if (flip)
-						sy=fh-1-sy;
+						sy=content_h-1-sy;
 					src=&cam_ycbcr[sy*fw];
 					for (x=0;x<CAM_OUT_W;x++){
 						int sx=x0+(x*crop_w)/CAM_OUT_W;
