@@ -56,7 +56,12 @@ static void cam_settle(void)
 
 static u8 cam_workarea[64*1024] __attribute__((aligned(64)));
 static u8 cam_jpegbuf[32*1024] __attribute__((aligned(64)));
-static u32 cam_rgba[CAM_JPEG_W*CAM_JPEG_H] __attribute__((aligned(64)));
+// YCbCr output of the hardware JPEG decoder for up to 480x272 (the
+// Go!Cam's native size). The Y plane at the start IS the grayscale
+// image, so no RGBA conversion buffer is needed.
+#define CAM_MAX_W 480
+#define CAM_MAX_H 272
+static u8 cam_ycbcr[CAM_MAX_W*CAM_MAX_H*2] __attribute__((aligned(64)));
 
 // Double buffered grayscale output, single writer / single reader
 static unsigned char cam_gray[2][CAM_OUT_H*CAM_OUT_W];
@@ -80,6 +85,30 @@ static int pspcam_setup(void)
 {
 	int r;
 
+	// NOTE: SetupVideoEx returns success but the camera never starts
+	// streaming (LED stays off) - the undocumented fields need values
+	// we do not know. Plain SetupVideo streams reliably (at the
+	// camera's native 480x272, which the YCbCr decode path handles).
+	memset(&cam_params,0,sizeof(cam_params));
+	cam_params.size=sizeof(cam_params);
+	cam_params.resolution=PSP_USBCAM_RESOLUTION_160_120;
+	cam_params.framerate=PSP_USBCAM_FRAMERATE_15_FPS;
+	cam_params.wb=PSP_USBCAM_WB_AUTO;
+	cam_params.saturation=125;
+	cam_params.brightness=128;
+	cam_params.contrast=64;
+	cam_params.sharpness=0;
+	cam_params.effectmode=PSP_USBCAM_EFFECTMODE_NORMAL;
+	cam_params.framesize=sizeof(cam_jpegbuf);
+	cam_params.evlevel=PSP_USBCAM_EVLEVEL_0_0;
+	r=sceUsbCamSetupVideo(&cam_params,cam_workarea,sizeof(cam_workarea));
+	camtrace("cam setup",r);
+	cam_settle();
+	if (r>=0){
+		cam_use_ex=0;
+		return 0;
+	}
+
 	memset(&cam_params_ex,0,sizeof(cam_params_ex));
 	cam_params_ex.size=sizeof(cam_params_ex);
 	cam_params_ex.unk=9; // per pspsdk: "set it to 9 at the moment"
@@ -98,26 +127,6 @@ static int pspcam_setup(void)
 	cam_settle();
 	if (r>=0){
 		cam_use_ex=1;
-		return 0;
-	}
-
-	memset(&cam_params,0,sizeof(cam_params));
-	cam_params.size=sizeof(cam_params);
-	cam_params.resolution=PSP_USBCAM_RESOLUTION_160_120;
-	cam_params.framerate=PSP_USBCAM_FRAMERATE_15_FPS;
-	cam_params.wb=PSP_USBCAM_WB_AUTO;
-	cam_params.saturation=125;
-	cam_params.brightness=128;
-	cam_params.contrast=64;
-	cam_params.sharpness=0;
-	cam_params.effectmode=PSP_USBCAM_EFFECTMODE_NORMAL;
-	cam_params.framesize=sizeof(cam_jpegbuf);
-	cam_params.evlevel=PSP_USBCAM_EVLEVEL_0_0;
-	r=sceUsbCamSetupVideo(&cam_params,cam_workarea,sizeof(cam_workarea));
-	camtrace("cam setup",r);
-	cam_settle();
-	if (r>=0){
-		cam_use_ex=0;
 		return 0;
 	}
 	return -1;
@@ -201,31 +210,55 @@ static int pspcam_thread(SceSize args, void *argp)
 		}
 		fails=0;
 		{
-			int dec=sceJpegDecodeMJpeg(cam_jpegbuf,size,(u8*)cam_rgba,0);
+			int fw,fh,info=0;
+			int need=sceJpegGetOutputInfo(cam_jpegbuf,size,&info,0);
 #if CAMTRACE
 			{
-				static int traced_dec=0;
-				if (traced_dec<3){
-					char lbl[32];
-					traced_dec++;
-					sprintf(lbl,"decode %d",traced_dec);
-					camtrace(lbl,dec);
+				static int traced_info=0;
+				if (traced_info<2){
+					traced_info++;
+					camtrace("outinfo",need);
 				}
 			}
 #endif
-			if (dec<=0)
+			if (need<=0||need>(int)sizeof(cam_ycbcr))
 				continue;
-		}
+			{
+				int dec=sceJpegDecodeMJpegYCbCr(cam_jpegbuf,size,cam_ycbcr,need,0);
+#if CAMTRACE
+				{
+					static int traced_dec=0;
+					if (traced_dec<3){
+						char lbl[32];
+						traced_dec++;
+						sprintf(lbl,"decode %d",traced_dec);
+						camtrace(lbl,dec);
+					}
+				}
+#endif
+				if (dec<=0)
+					continue;
+				fw=(dec>>16)&0xffff;
+				fh=dec&0xffff;
+			}
+			if (fw<16||fh<16||fw>CAM_MAX_W||fh>CAM_MAX_H)
+				continue;
 
-		// 160x120 RGBA -> 128x120 grayscale (crop 16 pixels each side)
-		dst=cam_gray[cam_front^1];
-		i=0;
-		for (y=0;y<CAM_OUT_H;y++){
-			u32 *src=&cam_rgba[y*CAM_JPEG_W+(CAM_JPEG_W-CAM_OUT_W)/2];
-			for (x=0;x<CAM_OUT_W;x++){
-				u32 c=src[x];
-				u32 r=c&0xff,g=(c>>8)&0xff,b=(c>>16)&0xff;
-				dst[i++]=(unsigned char)((r*77+g*151+b*28)>>8);
+			// Y plane (whatever size arrived) -> 128x120: crop the widest
+			// centered region with the sensor's aspect, nearest sample
+			dst=cam_gray[cam_front^1];
+			{
+				int crop_w=(fh*CAM_OUT_W)/CAM_OUT_H;
+				int x0;
+				if (crop_w>fw)
+					crop_w=fw;
+				x0=(fw-crop_w)/2;
+				i=0;
+				for (y=0;y<CAM_OUT_H;y++){
+					const u8 *src=&cam_ycbcr[(y*fh/CAM_OUT_H)*fw];
+					for (x=0;x<CAM_OUT_W;x++)
+						dst[i++]=src[x0+(x*crop_w)/CAM_OUT_W];
+				}
 			}
 		}
 		cam_front^=1;
