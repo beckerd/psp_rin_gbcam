@@ -148,9 +148,9 @@ static int gbp_write_bmp(void)
 	sceIoClose(fd);
 
 	{
-		char msg[96];
-		sprintf(msg,"Printed to PICTURE/GB Printer (%dx%d)",GBP_W,canvas_h);
-		renderer_set_msg(msg);
+		renderer_set_msg("Saved to your PSP \"GB Printer\" Album");
+		// a print deserves a longer look than the default ~2s toast
+		render_msg_time = sceKernelLibcClock() + 4*1000*1000;
 	}
 	canvas_h=0;
 	return 0;
@@ -196,9 +196,11 @@ static void gbp_execute(void)
 			if (!palette)
 				palette=0xE4;
 			gbp_render_tiles(palette);
-			printing_polls=6;
-			status|=0x06;                  // printing + data full
-			status&=~0x08;
+			// the ack for PRINT itself reports "data loaded" (0x04);
+			// busy (0x02) appears only on the FOLLOWING status polls,
+			// then everything clears - the transition games wait for
+			printing_polls=8;
+			status=0x04;
 			if (margins&0x0F)              // nonzero bottom margin: sheet done
 				gbp_write_bmp();
 		}
@@ -259,10 +261,12 @@ byte gbprinter_send(byte b)
 		gbp_execute();
 		{
 			byte ret=status;
-			if (printing_polls>0 && cmd==0x0F){
+			// post-print lifecycle, observed via any later exchange:
+			// a few polls of busy+full (0x06), then all clear (page out)
+			if (printing_polls>0 && cmd!=0x02){
 				printing_polls--;
-				if (!printing_polls)
-					status&=~0x06;         // done printing
+				ret=(printing_polls>0)?0x06:0x00;
+				status=(printing_polls>0)?status:0x00;
 			}
 			return ret;
 		}
