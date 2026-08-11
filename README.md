@@ -26,9 +26,9 @@ Non-camera ROMs behave exactly as before.
 
 ## Testing status
 
-**Verified live on real hardware** (v1.1): a Go!Cam (silver 1.3MP,
-PSP-300 type) on a PSP-1000 running 6.60 ARK-4 — live viewfinder, photo
-capture, album, persistent saves. Also verified in PPSSPP, which routes the
+**Verified live on real hardware** (v1.2): a Go!Cam (silver 1.3MP,
+PSP-300 type) running on 6.60 ARK-4 — live viewfinder, photo capture,
+album, and persistent saves including battery saves and save states. Also verified in PPSSPP, which routes the
 host computer's webcam through the same camera driver.
 
 Reports from other PSP models, firmwares and camera revisions are very
@@ -83,6 +83,12 @@ Makefile, `make release`, test on real hardware, commit the new release
 folder, tag, and attach the generated zip to the GitHub Release.
 
 ## Troubleshooting
+
+RIN records every save attempt (battery saves and save states) to
+`SAVELOG.TXT` next to the EBOOT, and any failed save shows a `SAVE FAILED`
+toast — include both in reports about saving problems. Saves are written to
+a temporary file and only replace the previous save after a verified write,
+so a failure can never destroy existing data.
 
 When the camera goes live, a `GBCam WxH` toast shows the decoded frame size
 once — include it in any report about image problems (the expected value
