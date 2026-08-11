@@ -228,6 +228,7 @@ int load_sram(byte *buf, int bufsize)
 
 	int ramsize = gzread(fd, buf, bufsize);
 	gzclose(fd);
+	savelog("load-sram", ramsize, bufsize);
 	if(ramsize <= 0){
 		memset(buf, 0, bufsize);
 		return 0;

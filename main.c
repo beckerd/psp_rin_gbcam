@@ -383,6 +383,7 @@ int main(int argc, char *argv[])
 
 	load_config();
 	boot_stage(0,255,255); // CYAN : config ok
+
 	bBitmap = load_menu_bg();
 	if(bBitmap) bgbright_change();
 	boot_stage(0,0,255); // BLUE : menu bg ok

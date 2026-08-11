@@ -82,6 +82,10 @@ void allocate_rewind_states(void){
 		}
 		sprintf(dbg,"n=%d sz=%d",num_rwnd_states,rwnd_state_size);
 		rin_bootstage(22,dbg);
+		{
+			extern void savelog(const char*,int,int);
+			savelog("rewind-plan", num_rwnd_states, rwnd_state_size);
+		}
 		//reserves first state
 		created_state =  (struct rewind_state *)malloc( sizeof(struct rewind_state) );
 		if(created_state)
@@ -116,6 +120,46 @@ void allocate_rewind_states(void){
 				created_state = st;
 			}
 			rin_bootstage(24,"all states ok");
+
+		// Modern malloc LIES for large requests once the heap is full (a
+		// wrapped bounds check hands out unbacked pointers), so neither
+		// probes nor a single big test allocation can be trusted. Verify
+		// the reserve in the honest size class: 32 SIMULTANEOUS 64KB
+		// allocations (2MB total, and 64KB is the largest single chunk
+		// zlib's deflate needs). Give rewind states back until that
+		// verification passes.
+		{
+			void *tests[32];
+			int got,k;
+			for (;;){
+				for (got=0; got<32; got++){
+					tests[got]=malloc(65536);
+					if (!tests[got])
+						break;
+				}
+				for (k=0;k<got;k++)
+					free(tests[k]);
+				if (got==32 || num_rwnd_states<=0)
+					break;
+				for (k=0;k<32 && num_rwnd_states>0;k++){
+					struct rewind_state *drop=prev_state;
+					prev_state=drop->prev;
+					free(drop->data);
+					free(drop);
+					num_rwnd_states--;
+				}
+				created_state=prev_state;
+			}
+			if (num_rwnd_states<=0){
+				ptr_rewind_states=NULL;
+				number_of_used_states=0;
+			}
+		}
+		{
+			extern void savelog(const char*,int,int);
+			extern int gz_free_probe(void);
+			savelog("rewind-done", num_rwnd_states, gz_free_probe());
+		}
 
 			//make list be circular
 			created_state->next = first_state;

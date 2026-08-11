@@ -34,21 +34,21 @@ int gzGetOrigName(const char *path, char *out, gzFile fd)
 
 void savelog(const char *what, int a, int b); // saveload.c
 
-// biggest currently malloc'able chunk (for diagnosing failures)
-static int gz_free_probe(void)
+// honest free-memory measure: how many SIMULTANEOUS 64KB chunks can be
+// allocated (large single mallocs lie once the heap is full). Returns
+// bytes, capped at 4MB.
+int gz_free_probe(void)
 {
-	unsigned lo=0, hi=16*1024*1024, mid;
-	void *m;
-	while (lo+1024<hi){
-		mid=lo+(hi-lo)/2;
-		m=malloc(mid);
-		if (m){
-			free(m);
-			lo=mid;
-		}else
-			hi=mid;
+	void *chunks[64];
+	int got,k;
+	for (got=0; got<64; got++){
+		chunks[got]=malloc(65536);
+		if (!chunks[got])
+			break;
 	}
-	return (int)lo;
+	for (k=0;k<got;k++)
+		free(chunks[k]);
+	return got*65536;
 }
 
 int gzCreate(int fd, unsigned char *inbuf, u32 inlen)
