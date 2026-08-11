@@ -30,7 +30,7 @@ Non-camera ROMs behave exactly as before.
 
 ## Testing status
 
-**Verified live on real hardware** (v1.2): a Go!Cam (silver 1.3MP,
+**Verified live on real hardware** (v1.3): a Go!Cam (silver 1.3MP,
 PSP-300 type) running on 6.60 ARK-4 — live viewfinder, photo capture,
 album, and persistent saves including battery saves and save states. Also verified in PPSSPP, which routes the
 host computer's webcam through the same camera driver.
