@@ -1,5 +1,6 @@
 #include "main.h"
 #include "pspcam.h"
+#include "gbprinter.h"
 #include "image.h"
 #include "colbl.c"
 #include "tools.h"
@@ -1354,6 +1355,7 @@ void rin_menu(void)
 						save_sram(get_sram(), rom_get_info()->ram_size);
 
 					gb_init();
+					gbprinter_hook(); // GB Printer on the link port
 
 					// 指定したファイルをロードする。 by ruka
 					romsize = load_rom(RomPath);
