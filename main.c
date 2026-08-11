@@ -1,5 +1,6 @@
 #include "main.h"
 #include "pspcam.h"
+#include "gbprinter.h"
 #include "rewind.h" //davex
 //https://ameblo.jp/pspdevblog/theme8-10001513763.html
 
@@ -399,6 +400,7 @@ int main(int argc, char *argv[])
 	boot_stage(255,255,255); // WHITE : save/cheat dirs ok
 
 	gb_init();
+	gbprinter_hook(); // GB Printer on the link port (prints -> PICTURE/)
 	boot_stage(128,128,128); // GRAY : gb core init ok
 	strcpy(RomPath,setting.lastpath);
 	for(;;){
