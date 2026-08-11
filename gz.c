@@ -32,13 +32,35 @@ int gzGetOrigName(const char *path, char *out, gzFile fd)
 	return 1;
 }
 
+void savelog(const char *what, int a, int b); // saveload.c
+
+// biggest currently malloc'able chunk (for diagnosing failures)
+static int gz_free_probe(void)
+{
+	unsigned lo=0, hi=16*1024*1024, mid;
+	void *m;
+	while (lo+1024<hi){
+		mid=lo+(hi-lo)/2;
+		m=malloc(mid);
+		if (m){
+			free(m);
+			lo=mid;
+		}else
+			hi=mid;
+	}
+	return (int)lo;
+}
+
 int gzCreate(int fd, unsigned char *inbuf, u32 inlen)
 {
 	const u8 header[] = {0x1f,0x8b,Z_DEFLATED,0,0,0,0,0,0,OS_CODE};
 
 	u32 outlen = ((inlen+12)/100+1)*101;
 	u8 *outbuf = (u8*)malloc(outlen+sizeof(header)+sizeof(u32)*2);
-	if (!outbuf) return 0;
+	if (!outbuf){
+		savelog("gz-nomem-outbuf", (int)outlen, gz_free_probe());
+		return 0;
+	}
 
 	z_stream s;
     s.zalloc = (alloc_func)0;
@@ -53,6 +75,7 @@ int gzCreate(int fd, unsigned char *inbuf, u32 inlen)
 		Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY);
 	if (err!=Z_OK){
 		free(outbuf);
+		savelog("gz-deflateInit-err", err, gz_free_probe());
 		return 0;
 	}
 
@@ -63,6 +86,7 @@ int gzCreate(int fd, unsigned char *inbuf, u32 inlen)
 
 	err = deflate(&s, Z_FINISH);
 	if (err != Z_STREAM_END){
+		savelog("gz-deflate-err", err, (int)s.avail_out);
 		err = deflateEnd(&s);
 		free(outbuf);
 		return 0;
@@ -80,8 +104,10 @@ int gzCreate(int fd, unsigned char *inbuf, u32 inlen)
 	int writesize = sceIoWrite(fd, outbuf, size+sizeof(header)+sizeof(u32)*2);
 	free(outbuf);
 
-	if (writesize != size+sizeof(header)+sizeof(u32)*2)
+	if (writesize != size+sizeof(header)+sizeof(u32)*2){
+		savelog("gz-shortwrite", writesize, (int)(size+sizeof(header)+sizeof(u32)*2));
 		return 0;
+	}
 	else
 		return 1;
 }

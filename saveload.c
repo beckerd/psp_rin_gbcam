@@ -93,7 +93,7 @@ void load_config(void)
 
 // Persistent record of every save attempt - saves failing silently
 // cost real user data once already
-static void savelog(const char *what, int a, int b)
+void savelog(const char *what, int a, int b)
 {
 	char p[MAX_PATH];
 	char line[160];
@@ -375,8 +375,10 @@ int save_state(int slot)
 {
 	size_t size = gb_save_state(NULL);
 	byte *buf = (byte*)malloc(size);
-	if (!buf)
+	if (!buf){
+		savelog("ERR-state-malloc", (int)size, 0);
 		return 0;
+	}
 	gb_save_state(buf);
 	
 	int ret;
@@ -397,6 +399,7 @@ int save_state(int slot)
 		free(buf);
 		
 		if (!ret){
+			savelog("ERR-state-gz", (int)size, 0);
 			sceIoRemove(path);
 			return 0;
 		}else{

@@ -4,6 +4,7 @@
 void save_config();
 void load_config();
 int save_sram(byte *buf,int size);
+void savelog(const char *what, int a, int b);
 int load_sram(byte *buf, int bufsize);
 int save_thumb(int slot);
 int load_thumb(int slot, unsigned short *out, size_t outlen);
