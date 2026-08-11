@@ -303,6 +303,10 @@ void mainloop(void)
 		if(bMenu){
 			wavout_enable=0;
 			set_cpu_clock(0);
+			// checkpoint: opening the menu persists battery saves, so a
+			// straight power-off afterwards cannot lose them
+			if (rom_get_loaded() && rom_has_battery())
+				save_sram(get_sram(), rom_get_info()->ram_size);
 			rin_menu();
 			set_cpu_clock(setting.cpu_clock);
 			if(setting.sound) wavout_enable=1;

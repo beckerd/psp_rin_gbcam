@@ -91,10 +91,28 @@ void load_config(void)
 	check_config();
 }
 
+// Persistent record of every save attempt - saves failing silently
+// cost real user data once already
+static void savelog(const char *what, int a, int b)
+{
+	char p[MAX_PATH];
+	char line[160];
+	int fd;
+	sprintf(p, "%sSAVELOG.TXT", RinPath);
+	fd = sceIoOpen(p, SCE_O_WRONLY|SCE_O_CREAT|SCE_O_APPEND, 0777);
+	if (fd >= 0){
+		sprintf(line, "%s %s %d %d\n", what, RomName, a, b);
+		sceIoWrite(fd, line, strlen(line));
+		sceIoClose(fd);
+	}
+}
+
 int save_sram(byte *buf,int size)
 {
 	const int sram_tbl[]={1,1,1,4,16,8};
 	int sram_size = 0x2000 * sram_tbl[size];
+	char tmppath[MAX_PATH];
+	int fd, ok, written;
 
 	if (rom_get_info()->cart_type>=0x0f && rom_get_info()->cart_type<=0x13){
 		int tmp = renderer_get_timer_state();
@@ -104,34 +122,74 @@ int save_sram(byte *buf,int size)
 
 	uLong crc = crc32(0L, Z_NULL, 0);
 	crc = crc32(crc, buf, sram_size);
-	if (sram_crc == crc)
+	if (sram_crc == crc){
+		savelog("skip-unchanged", sram_size, 0);
 		return 1;
-
-	char *p = strrchr(SavePath, '.');
-	if (!p)
-		return 0;
-	if (!strcmp(p,".gz")){
-		if(!setting.compress)
-			remove_file(SavePath);
-	}else{
-		if(setting.compress)
-			remove_file(SavePath);
 	}
-	
+
+	// Write to a temp file first and only replace the real save after a
+	// verified write - the old flow truncated the target up front, so
+	// any failure (out of memory, full card, crash) destroyed the
+	// existing save and left 0 bytes.
 	sprintf(SavePath, "%sSAVE/%s.sav", RinPath, RomName);
 	if (setting.compress)
 		strcat(SavePath, ".gz");
-	int fd = sceIoOpen(SavePath, SCE_O_WRONLY|SCE_O_TRUNC|SCE_O_CREAT, 644);
-	if (fd<0)
+	sprintf(tmppath, "%sSAVE/_savetmp.bin", RinPath);
+
+	fd = sceIoOpen(tmppath, SCE_O_WRONLY|SCE_O_TRUNC|SCE_O_CREAT, 644);
+	if (fd<0){
+		savelog("ERR-open-tmp", fd, 0);
+		renderer_set_msg("SAVE FAILED (open)");
 		return 0;
+	}
 	cheat_decreate_cheat_map();
-	if (setting.compress)
-		gzCreate(fd, buf, sram_size);
-	else
-		sceIoWrite(fd, buf, sram_size);
+	ok = 0;
+	written = 0;
+	if (setting.compress){
+		ok = gzCreate(fd, buf, sram_size);
+		if (!ok){
+			// out of memory or deflate failure - store uncompressed
+			// rather than losing the data
+			sceIoLseek(fd, 0, PSP_SEEK_SET);
+			written = sceIoWrite(fd, buf, sram_size);
+			ok = (written == sram_size);
+			savelog("gz-fail-raw-fallback", written, sram_size);
+			if (ok){
+				// uncompressed data must not carry the .gz name
+				char *p = strrchr(SavePath, '.');
+				if (p && !strcmp(p, ".gz"))
+					*p = 0;
+			}
+		}
+	}else{
+		written = sceIoWrite(fd, buf, sram_size);
+		ok = (written == sram_size);
+	}
 	cheat_create_cheat_map();
 	sceIoClose(fd);
 
+	if (!ok){
+		savelog("ERR-write", written, sram_size);
+		renderer_set_msg("SAVE FAILED (write)");
+		sceIoRemove(tmppath);
+		return 0;
+	}
+
+	// replace the old save (whichever variant existed)
+	{
+		char other[MAX_PATH];
+		sprintf(other, "%sSAVE/%s.sav", RinPath, RomName);
+		sceIoRemove(other);
+		strcat(other, ".gz");
+		sceIoRemove(other);
+	}
+	if (sceIoRename(tmppath, SavePath) < 0){
+		savelog("ERR-rename", 0, 0);
+		renderer_set_msg("SAVE FAILED (rename)");
+		return 0;
+	}
+
+	savelog("ok", sram_size, setting.compress);
 	sram_crc = crc;
 
 	return 1;
