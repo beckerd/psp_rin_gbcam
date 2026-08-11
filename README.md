@@ -21,6 +21,10 @@ The chain: Go!Cam → MJPEG capture → PSP hardware JPEG decoder → grayscale
 sensor frame → emulated M64282FP (exposure, edge enhancement, the ROM's own
 dither matrices) → 2bpp tiles in cart SRAM → the camera ROM, none the wiser.
 
+There's also an emulated **Game Boy Printer** on the link port: any game
+that can print — the camera's own PRINT menu, Pokémon, Zelda DX — delivers
+its printout straight into the PSP's Photo viewer.
+
 Everything else is unchanged full RIN — all mappers, saves, cheats, rewind.
 Non-camera ROMs behave exactly as before.
 
@@ -65,6 +69,19 @@ showed). If the camera misbehaves on your setup, build with `CAMTRACE 1`
 
 Sleep/resume is handled: the camera is reactivated automatically when the
 PSP wakes.
+
+## Game Boy Printer
+
+A Game Boy Printer is always connected to the emulated link port. It stays
+invisible (games see a disconnected cable) until a game speaks the printer
+protocol — then the printout is rendered and saved as a BMP to
+`PICTURE/GB Printer/` on the memory stick, which the PSP's own **Photo**
+menu displays as an album. A toast confirms each print.
+
+Works with anything that supports the real printer: the Game Boy Camera's
+PRINT menu, Pokémon's Pikachu portraits, Zelda DX's photo shop, and so on.
+Multi-part printouts are stitched into a single image the way the real
+printer fed one continuous strip of paper.
 
 ## Building
 
