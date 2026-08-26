@@ -57,7 +57,7 @@ install :
 # ms0:/PSP/GAME/ as-is. Also zips it for attaching to a GitHub Release.
 # Process: make release, test release/RIN_GBCamera_*/EBOOT.PBP on real
 # hardware, commit, tag, attach the zip to the GitHub Release.
-VERSION = v1.3
+VERSION = v1.4
 RELDIR = release/RIN_GBCamera_$(VERSION)
 
 release :

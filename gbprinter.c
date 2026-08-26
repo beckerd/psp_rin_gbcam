@@ -24,6 +24,7 @@
 #define GBP_W        160
 #define GBP_MAX_H    1024                 // accumulated print canvas
 #define GBP_BAND_MAX 0x280                // one DATA packet: 160x16
+#define GBP_RAM      0x2000               // real printer's 8 KiB tile buffer
 
 // receive state machine
 enum {
@@ -37,8 +38,11 @@ static unsigned len, pay_pos;
 static unsigned csum_calc, csum_recv;
 static byte payload[GBP_BAND_MAX];
 
-// printer image buffer (tile data as received, decompressed)
-static byte tilebuf[GBP_BAND_MAX*8];      // up to 8 bands buffered pre-print
+// printer image buffer (tile data as received, decompressed). Sized like
+// the real printer's RAM: a Game Boy Camera photo with its frame is 9
+// bands (160x144 = 0x1680 bytes), so anything smaller than that silently
+// drops the bottom of the print.
+static byte tilebuf[GBP_RAM];
 static unsigned tile_len=0;
 
 // accumulated print canvas (2bpp pixel values), grows down across
